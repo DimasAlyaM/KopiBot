@@ -1,0 +1,17 @@
+[phases.setup]
+nixPkgs = ["php81", "php81Extensions.composer"]
+
+[phases.install]
+cmds = ["composer install --no-dev --optimize-autoloader"]
+
+[phases.build]
+cmds = [
+  "mkdir -p storage/framework/{sessions,views,cache}",
+  "mkdir -p storage/logs",
+  "chmod -R 777 storage",
+  "cp .env.example .env",
+  "php artisan key:generate --force"
+]
+
+[start]
+cmd = "php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=$PORT"
