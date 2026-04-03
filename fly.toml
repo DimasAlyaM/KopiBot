@@ -1,0 +1,21 @@
+app = "kopibot"
+primary_region = "ams"
+
+[build]
+  image = "Dockerfile"
+
+[env]
+  APP_ENV = "production"
+  APP_DEBUG = "false"
+  APP_URL = "https://kopibot.fly.dev"
+  DB_CONNECTION = "sqlite"
+  QUEUE_CONNECTION = "database"
+  FILESYSTEM_DISK = "local"
+
+# aktifkan volume supaya sqlite persist
+[[mounts]]
+  source = "kopibot_data"
+  destination = "/app/database"
+
+[deploy]
+  release_command = "php artisan migrate --force"
