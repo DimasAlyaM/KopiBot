@@ -14,17 +14,17 @@ class BerangkatCommand extends Command
     /**
      * @var string Command Name
      */
-    protected $name = 'berangkat';
+    public string $name = 'berangkat';
 
     /**
      * @var array Command Aliases
      */
-    protected $aliases = ['volunteer'];
+    public array $aliases = ['volunteer'];
 
     /**
      * @var string Command Description
      */
-    protected $description = 'Claim sebagai yang berangkat beli';
+    public string $description = 'Claim sebagai yang berangkat beli';
 
     /**
      * {@inheritdoc}

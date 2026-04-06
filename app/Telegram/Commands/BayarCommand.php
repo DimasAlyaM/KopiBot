@@ -15,17 +15,17 @@ class BayarCommand extends Command
     /**
      * @var string Command Name
      */
-    protected $name = 'bayar';
+    public string $name = 'bayar';
 
     /**
      * @var array Command Aliases
      */
-    protected $aliases = ['qris', 'payment'];
+    public array $aliases = ['qris', 'payment'];
 
     /**
      * @var string Command Description
      */
-    protected $description = 'Kirim QRIS untuk pembayaran';
+    public string $description = 'Kirim QRIS untuk pembayaran';
 
     /**
      * {@inheritdoc}
@@ -34,76 +34,66 @@ class BayarCommand extends Command
     {
         $update = $this->getUpdate();
         $chatId = $update->getMessage()->getChat()->getId();
+        $sender = $update->getMessage()->getFrom();
+        $senderId = $sender->getId();
+        $senderUsername = $sender->getUsername() ?? $sender->getFirstName();
 
-        // Cek sesi order yang sedang berjalan
-        $session = OrderSession::where('status', 'closed')
-            ->whereNotNull('volunteer_user_id')
-            ->orderByDesc('closed_at')
-            ->first();
+        $paymentMethod = trim($this->getArguments());
+        if (empty($paymentMethod)) {
+            Telegram::sendMessage([
+                'chat_id' => $chatId,
+                'text' => "❌ Silakan tuliskan metode pembayaran.\n\n" .
+                          "Contoh: /bayar QRIS 1234567890 atau /bayar Transfer BCA 123456",
+            ]);
+            return;
+        }
+
+        $expiredSession = OrderSession::closeExpiredOpenSessionForChat($chatId);
+        if ($expiredSession && $expiredSession->buyer_username) {
+            Telegram::sendMessage([
+                'chat_id' => $chatId,
+                'text' => $expiredSession->getAssignmentMessage(),
+                'parse_mode' => 'markdown',
+            ]);
+        }
+
+        $session = OrderSession::getAssignedSession($chatId);
 
         if (!$session) {
             Telegram::sendMessage([
                 'chat_id' => $chatId,
-                'text' => "⚠️ Tidak ada sesi yang siap untuk pembayaran.\n\n" .
-                          "Pastikan sudah ada volunteer yang berangkat dengan /berangkat.",
+                'text' => "⚠️ Belum ada sesi yang membutuhkan metode pembayaran.\n\n" .
+                          "Tunggu sesi /kopi selesai dan penanggung jawab dipilih otomatis.",
             ]);
             return;
         }
 
-        // Cek apakah pengirim adalah volunteer
-        $senderId = $update->getMessage()->getFrom()->getId();
-        if ($senderId !== $session->volunteer_user_id) {
+        if ($session->buyer_user_id !== $senderId) {
             Telegram::sendMessage([
                 'chat_id' => $chatId,
-                'text' => "⚠️ Hanya @{$session->volunteer_username} yang dapat mengirim QRIS.",
+                'text' => "⚠️ Hanya @{$session->buyer_username} yang dapat menetapkan metode pembayaran.",
                 'parse_mode' => 'markdown',
             ]);
             return;
         }
 
-        // Hitung total
-        $totalAmount = $session->getTotalAmount();
-        $paidAmount = $session->getPaidAmount();
-        $remainingAmount = $totalAmount - $paidAmount;
+        $session->payment_method = $paymentMethod;
+        $session->status = 'assigned';
+        $session->save();
 
-        // Buat rekap pembayaran
-        $paymentList = $session->orders->map(function ($order) {
-            $status = $order->is_paid ? '✅' : '⏳';
-            return "{$status} @{$order->username}: Rp " . number_format($order->price, 0, ',', '.') .
-                   " ({$order->coffee_type})";
-        })->join("\n");
+        $message = "💳 *Metode pembayaran diterima* 💳\n\n" .
+                   "@{$session->buyer_username} menggunakan metode: *{$paymentMethod}*\n\n" .
+                   "Silakan tekan tombol konfirmasi jika Anda sudah membeli kopi.";
 
-        $message = "💳 *PEMBAYARAN KOPI* 💳\n\n" .
-                   "*Total Pesanan:* Rp " . number_format($totalAmount, 0, ',', '.') . "\n" .
-                   "*Sudah Terbayar:* Rp " . number_format($paidAmount, 0, ',', '.') . "\n" .
-                   "*Sisa:* Rp " . number_format($remainingAmount, 0, ',', '.') . "\n\n" .
-                   "*RINCIAN:*\n" .
-                   "{$paymentList}\n\n" .
-                   "📱 Scan QRIS di bawah untuk membayar:\n\n" .
-                   "_Transfer sesuai dengan pesanan masing-masing_";
-
-        // Kirim pesan teks
         Telegram::sendMessage([
             'chat_id' => $chatId,
             'text' => $message,
             'parse_mode' => 'markdown',
+            'reply_markup' => json_encode([
+                'inline_keyboard' => [
+                    [['text' => 'Saya sudah membeli', 'callback_data' => 'confirm_purchase']],
+                ],
+            ]),
         ]);
-
-        // Kirim gambar QRIS (jika ada)
-        $qrisPath = config('telegram.bot.qris_image_path');
-        if ($qrisPath && file_exists($qrisPath)) {
-            Telegram::sendPhoto([
-                'chat_id' => $chatId,
-                'photo' => $qrisPath,
-                'caption' => 'QRIS Pembayaran Kopi ☕',
-            ]);
-        } else {
-            Telegram::sendMessage([
-                'chat_id' => $chatId,
-                'text' => "📷 *QRIS belum diunggah*\n\n" .
-                          "Admin perlu mengunggah gambar QRIS ke storage/qris.jpg",
-                'parse_mode' => 'markdown',
-            ]);
-        }
     }
 }

@@ -16,17 +16,17 @@ class LunasCommand extends Command
     /**
      * @var string Command Name
      */
-    protected $name = 'lunas';
+    public string $name = 'lunas';
 
     /**
      * @var array Command Aliases
      */
-    protected $aliases = ['paid'];
+    public array $aliases = ['paid'];
 
     /**
      * @var string Command Description
      */
-    protected $description = 'Tandai pesanan sudah dibayar';
+    public string $description = 'Tandai pesanan sudah dibayar';
 
     /**
      * {@inheritdoc}
@@ -52,8 +52,8 @@ class LunasCommand extends Command
         // Hapus karakter @ jika ada
         $targetUsername = str_replace('@', '', $targetUsername);
 
-        // Cek sesi order terakhir
-        $session = OrderSession::orderByDesc('created_at')->first();
+        // Cek sesi pembayaran aktif di chat ini
+        $session = OrderSession::getCollectingPaymentsSession($chatId);
 
         if (!$session) {
             Telegram::sendMessage([

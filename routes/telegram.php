@@ -1,7 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
-use Telegram\Bot\Laravel\Http\Controllers\WebhookController;
+use App\Http\Controllers\TelegramWebhookController;
 
 /*
 |--------------------------------------------------------------------------
@@ -14,7 +14,8 @@ use Telegram\Bot\Laravel\Http\Controllers\WebhookController;
 */
 
 // Webhook endpoint untuk menerima update dari Telegram
-Route::post('/telegram/webhook', WebhookController::class)->middleware('telegram.webhook');
+Route::post('/telegram/webhook', TelegramWebhookController::class)
+    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
 
 // Optional: Route untuk testing
 Route::get('/telegram/test', function () {

@@ -15,17 +15,17 @@ class MauCommand extends Command
     /**
      * @var string Command Name
      */
-    protected $name = 'mau';
+    public string $name = 'mau';
 
     /**
      * @var array Command Aliases
      */
-    protected $aliases = ['order'];
+    public array $aliases = ['order'];
 
     /**
      * @var string Command Description
      */
-    protected $description = 'Daftar pesanan kopi';
+    public string $description = 'Daftar pesanan kopi';
 
     /**
      * {@inheritdoc}
@@ -39,28 +39,54 @@ class MauCommand extends Command
         $username = $user->getUsername() ?? $user->getFirstName();
 
         // Ambil argumen (jenis kopi)
-        $coffeeType = trim($this->getArguments());
+        $args = $this->getArguments();
+        $coffeeType = is_array($args) ? trim(implode(' ', $args)) : trim($args ?? '');
 
         if (empty($coffeeType)) {
             Telegram::sendMessage([
                 'chat_id' => $chatId,
                 'text' => "❌ Format salah!\n\n" .
                           "Gunakan: /mau [jenis kopi]\n" .
-                          "Contoh: /mau Latte, /mau Cappuccino Gula Aren",
+                          "Contoh: /mau Latte, /mau Cappuccino",
             ]);
             return;
         }
 
+        $expiredSession = OrderSession::closeExpiredOpenSessionForChat($chatId);
+        if ($expiredSession && $expiredSession->buyer_username) {
+            Telegram::sendMessage([
+                'chat_id' => $chatId,
+                'text' => $expiredSession->getAssignmentMessage(),
+                'parse_mode' => 'markdown',
+            ]);
+        }
+
         // Cek sesi order aktif
-        $session = OrderSession::where('status', 'open')
-            ->orderByDesc('created_at')
-            ->first();
+        $session = OrderSession::getActiveSession($chatId);
 
         if (!$session) {
             Telegram::sendMessage([
                 'chat_id' => $chatId,
                 'text' => "⚠️ Belum ada sesi order yang terbuka.\n\n" .
                           "Tunggu admin membuka sesi dengan /kopi",
+            ]);
+            return;
+        }
+
+        $menu = OrderSession::getCoffeeMenu();
+        $coffeeTypeNormalized = OrderSession::normalizeCoffeeType($coffeeType);
+        $price = OrderSession::getMenuPrice($coffeeTypeNormalized);
+
+        if ($price === 0) {
+            $suggestions = OrderSession::suggestCoffeeOptions($coffeeType);
+            $suggestText = $suggestions ? "Mungkin maksud: " . implode(', ', $suggestions) . "\n" : '';
+
+            Telegram::sendMessage([
+                'chat_id' => $chatId,
+                'text' => "❌ Menu kopi tidak tersedia.\n\n" .
+                          "Silakan pilih salah satu dari tombol /kopi atau tuliskan kopi yang tersedia:\n" .
+                          implode(', ', array_keys($menu)) . "\n\n" .
+                          $suggestText,
             ]);
             return;
         }
@@ -73,13 +99,14 @@ class MauCommand extends Command
         if ($existingOrder) {
             // Update order yang sudah ada
             $existingOrder->update([
-                'coffee_type' => $coffeeType,
+                'coffee_type' => $coffeeTypeNormalized,
+                'price' => $price,
             ]);
 
             Telegram::sendMessage([
                 'chat_id' => $chatId,
                 'text' => "✅ Pesanan diupdate!\n\n" .
-                          "@{$username} memesan: *{$coffeeType}*\n\n" .
+                          "@{$username} memesan: *{$coffeeTypeNormalized}*\n\n" .
                           "Gunakan /mau lagi jika ingin mengubah pesanan.",
                 'parse_mode' => 'markdown',
             ]);
@@ -89,15 +116,18 @@ class MauCommand extends Command
                 'order_session_id' => $session->id,
                 'user_id' => $userId,
                 'username' => $username,
-                'coffee_type' => $coffeeType,
-                'price' => 0, // Akan diupdate nanti
+                'coffee_type' => $coffeeTypeNormalized,
+                'price' => $price,
             ]);
+
+            $orderCount = Order::where('order_session_id', $session->id)->count();
 
             Telegram::sendMessage([
                 'chat_id' => $chatId,
                 'text' => "✅ Pesanan diterima!\n\n" .
-                          "@{$username} memesan: *{$coffeeType}*\n\n" .
-                          "Total pesanan di sesi ini: {$session->orders->count()} order",
+                          "@{$username} memesan: *{$coffeeTypeNormalized}*\n\n" .
+                          "Total pesanan di sesi ini: {$orderCount} order\n" .
+                          "Gunakan /mau lagi jika ingin mengubah pesanan.",
                 'parse_mode' => 'markdown',
             ]);
         }
